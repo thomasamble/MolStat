@@ -22,6 +22,7 @@ def parse_args(argv=None):
     parser.add_argument('--start-date', type=date.fromisoformat)
     parser.add_argument('--end-date', type=date.fromisoformat)
     parser.add_argument('--limit', type=int, default=30)
+    parser.add_argument('--fast-form', action='store_true', help='Experimental shorter form action pauses')
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--confirm-live', action='store_true')
     mode.add_argument('--dry-run', action='store_true')
@@ -34,6 +35,8 @@ def parse_args(argv=None):
         parser.error('Only completed calendar days since 2024 are allowed')
     if not 1 <= args.limit <= 30 or (args.end_date - args.start_date).days >= 30:
         parser.error('Pilot is limited to 30 calendar days')
+    if args.fast_form and (args.end_date - args.start_date).days >= 7:
+        parser.error('Fast form pilot is limited to seven calendar days')
     return args
 
 
@@ -76,7 +79,7 @@ def main():
         except OSError:
             raise RuntimeError("Another FLOW pilot is active")
         try:
-            adapter = FlowSampleAdapter(config)
+            adapter = FlowSampleAdapter(config, fast_form=args.fast_form)
             master = workspace / "pilot.csv"
             completed = {day for day, row in load_master(master).items() if row["Status"] in COMPLETE}
             days = pending_dates(completed, today=args.end_date + timedelta(days=1),
@@ -88,7 +91,7 @@ def main():
             started = time.monotonic()
 
             def progress(row):
-                event = {**row, "batch_id": batch_id,
+                event = {**row, "batch_id": batch_id, "fast_form": args.fast_form,
                          "timestamp": datetime.now(timezone.utc).isoformat()}
                 with log_path.open("a", encoding="utf-8") as handle:
                     handle.write(json.dumps(event) + "\n")
