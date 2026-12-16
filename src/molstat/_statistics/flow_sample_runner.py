@@ -40,16 +40,21 @@ def run_batch(path: Path, fetch: Callable[[date], int], *, today: date,
         for day in days:
             if attempted:
                 sleep(delay)
+            request_started = time.monotonic()
+            error_type = ''
             try:
                 row = make_row(day, fetch(day), "OK")
             except NoRows:
                 row = make_row(day, 0, "NO_ROWS")
-            except TimeoutError:
+            except TimeoutError as exc:
+                error_type = type(exc).__name__
                 LOG.warning("FLOW timeout: %s", day)
                 row = make_row(day, None, "TIMEOUT")
-            except Exception:
+            except Exception as exc:
+                error_type = type(exc).__name__
                 LOG.warning("FLOW request failed: %s", day)
                 row = make_row(day, None, "ERROR")
+            duration = time.monotonic() - request_started
             rows[day] = row
             save_master(path, rows)
             attempted += 1
@@ -59,7 +64,7 @@ def run_batch(path: Path, fetch: Callable[[date], int], *, today: date,
             if progress:
                 elapsed = time.monotonic() - started
                 progress({**row, "attempted": attempted, "batch_total": len(days),
-                          "elapsed": elapsed,
+                          "elapsed": elapsed, "duration": duration, "error_type": error_type,
                           "eta": elapsed / attempted * (len(days) - attempted)})
             if failures >= FAILURE_LIMIT:
                 reason = "circuit_breaker"
