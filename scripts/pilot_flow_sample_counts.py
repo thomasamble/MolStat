@@ -33,8 +33,8 @@ def parse_args(argv=None):
         parser.error('Use --date or both --start-date and --end-date')
     if not START_DATE <= args.start_date <= args.end_date < date.today():
         parser.error('Only completed calendar days since 2024 are allowed')
-    if not 1 <= args.limit <= 30 or (args.end_date - args.start_date).days >= 30:
-        parser.error('Pilot is limited to 30 calendar days')
+    if not 1 <= args.limit <= 100:
+        parser.error('Batch limit must be between 1 and 100')
     if args.fast_form and (args.end_date - args.start_date).days >= 7:
         parser.error('Fast form pilot is limited to seven calendar days')
     return args
@@ -106,7 +106,7 @@ def main():
             print(f'Batch outcomes: {dict(counts)}; runtime: {time.monotonic() - started:.1f}s')
             print(f'Attempt log: {log_path}')
             print(f"Pilot checkpoint: {master}")
-            if result["remaining"]:
+            if result['reason'] != 'finished' or any(counts[s] for s in ('ERROR', 'TIMEOUT')):
                 raise SystemExit(1)
         finally:
             lock.seek(0)
