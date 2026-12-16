@@ -21,9 +21,14 @@ def main():
     from datetime import timedelta
 
     root = Path(__file__).resolve().parents[1]
-    workspace = Path(os.environ["LOCALAPPDATA"]) / "MolStat" / "flow-sample-pilot"
-    workspace.mkdir(parents=True, exist_ok=True)
+    runtime = (Path(os.environ["LOCALAPPDATA"]) / "MolStat-Dev" / "runtime").resolve()
+    workspace = runtime / "flow-sample-pilot"
     config = load_app_config(args.config.resolve(), repository_root=root)
+    if (args.config.resolve() != runtime / "lvms-config.json"
+            or config.profile_directory != runtime / "edge-profile"
+            or config.download_directory != runtime / "downloads"):
+        parser.error("Pilot requires isolated MolStat-Dev configuration")
+    workspace.mkdir(parents=True, exist_ok=True)
     with (workspace / "pilot.lock").open("a+b") as lock:
         lock.seek(0)
         try:
