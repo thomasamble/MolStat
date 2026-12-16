@@ -13,6 +13,7 @@ from molstat.lvms.batch_runner import _default_dependencies, _wait_for_page
 from molstat.lvms.browser_runtime import BrowserCleanupError, close_owned, open_page
 from molstat.lvms.cdp import CdpTimeout
 from molstat.lvms.downloads import DownloadStatus
+from molstat.lvms.dom_actions import DocumentDomActions
 from molstat.lvms.report_job import ReportInterval, ReportJob
 
 NO_ROWS_MESSAGE = "Kunne ikke opprette rapporten. Melding: Ingen rader stemmer overens med ditt valg"
@@ -55,10 +56,16 @@ def wait_for_result(page, origin, detector, dependencies, deadline):
 class FlowSampleAdapter:
     """Fresh owned browser and isolated download directory for each date."""
 
-    def __init__(self, config, dependencies=None):
+    def __init__(self, config, dependencies=None, *, fast_form=False):
         self.config = config
         self.dependencies = dependencies or _default_dependencies()
         self.blocked = False
+        if fast_form and dependencies is not None:
+            raise ValueError('Fast form requires default browser dependencies')
+        if fast_form:
+            self.dependencies = replace(self.dependencies, actions_factory=lambda page, origin:
+                DocumentDomActions(page, origin, action_delay_seconds=0.5,
+                                   sleep=self.dependencies.sleeper))
 
     def __call__(self, day: date) -> int:
         if self.blocked:
