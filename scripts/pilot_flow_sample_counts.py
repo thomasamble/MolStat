@@ -1,6 +1,11 @@
 """Explicitly authorized bounded LVMS pilot; no publication."""
 import argparse
-from datetime import date, timedelta
+import json
+import sys
+import time
+from collections import Counter
+from uuid import uuid4
+from datetime import date, timedelta, datetime, timezone
 from pathlib import Path
 
 from molstat.lvms.config import load_app_config
@@ -16,7 +21,7 @@ def parse_args(argv=None):
     parser.add_argument('--date', type=date.fromisoformat)
     parser.add_argument('--start-date', type=date.fromisoformat)
     parser.add_argument('--end-date', type=date.fromisoformat)
-    parser.add_argument('--limit', type=int, default=7)
+    parser.add_argument('--limit', type=int, default=30)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--confirm-live', action='store_true')
     mode.add_argument('--dry-run', action='store_true')
@@ -27,16 +32,18 @@ def parse_args(argv=None):
         parser.error('Use --date or both --start-date and --end-date')
     if not START_DATE <= args.start_date <= args.end_date < date.today():
         parser.error('Only completed calendar days since 2024 are allowed')
-    if not 1 <= args.limit <= 7 or (args.end_date - args.start_date).days >= 7:
-        parser.error('Pilot is limited to seven calendar days')
+    if not 1 <= args.limit <= 30 or (args.end_date - args.start_date).days >= 30:
+        parser.error('Pilot is limited to 30 calendar days')
     return args
 
 
 def show_progress(row):
-    print(f"{row['attempted']}/{row['batch_total']} "
+    line = (f"{row['attempted']}/{row['batch_total']} "
           f"({100 * row['attempted'] / row['batch_total']:.0f}%) "
           f"{row['Date']} {row['Weekday']} {row['Status']} "
-          f"count={row['SampleCount'] or '-'} ETA={row['eta']:.0f}s", flush=True)
+          f"count={row['SampleCount'] or '-'} duration={row['duration']:.1f}s ETA={row['eta']:.0f}s")
+    color = '31' if row['Status'] not in COMPLETE else ('36' if row['IsWeekend'] == 'TRUE' else '32')
+    print(f'\x1b[{color}m{line}\x1b[0m' if sys.stdout.isatty() and sys.platform != 'win32' else line, flush=True)
 
 
 def main():
@@ -71,10 +78,30 @@ def main():
         try:
             adapter = FlowSampleAdapter(config)
             master = workspace / "pilot.csv"
+            completed = {day for day, row in load_master(master).items() if row["Status"] in COMPLETE}
+            days = pending_dates(completed, today=args.end_date + timedelta(days=1),
+                                 start=args.start_date, limit=args.limit)
+            print(f"Period: {args.start_date} to {args.end_date}; pending this batch: {len(days)}")
+            log_path = workspace / "attempts.jsonl"
+            batch_id = uuid4().hex
+            counts = Counter()
+            started = time.monotonic()
+
+            def progress(row):
+                event = {**row, "batch_id": batch_id,
+                         "timestamp": datetime.now(timezone.utc).isoformat()}
+                with log_path.open("a", encoding="utf-8") as handle:
+                    handle.write(json.dumps(event) + "\n")
+                    handle.flush()
+                counts[row["Status"]] += 1
+                show_progress(row)
+
             result = run_batch(master, adapter, start=args.start_date,
                                today=args.end_date + timedelta(days=1), limit=args.limit,
-                               progress=show_progress)
+                               progress=progress)
             print(result)
+            print(f'Batch outcomes: {dict(counts)}; runtime: {time.monotonic() - started:.1f}s')
+            print(f'Attempt log: {log_path}')
             print(f"Pilot checkpoint: {master}")
             if result["remaining"]:
                 raise SystemExit(1)
