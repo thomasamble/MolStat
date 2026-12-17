@@ -257,7 +257,7 @@ class MainWindow(QMainWindow):
         if card is None or event.unit_key not in self._enabled_unit_keys():
             return
         self._live_stages[(event.unit_key, event.job_kind)] = event.stage
-        kind = 'Statistikk' if event.job_kind == 'statistics' else 'Restanse'
+        kind = {'statistics': 'Statistikk', 'backlog': 'Restanse', 'sample_counts': 'Prøveantall'}.get(event.job_kind, event.job_kind)
         message = f'{card.unit.display_name} · {kind} · {event.message}'
         self.overview.run_detail.setText(message)
         self.statusBar().showMessage(message)
@@ -266,7 +266,8 @@ class MainWindow(QMainWindow):
         detail = event.message
         if terminal:
             detail = 'Data behandlet' if event.stage == 'finished' else 'Se Diagnostikk'
-        card.set_capability_status(event.job_kind, state, detail)
+        if event.job_kind in card.capability_status_labels:
+            card.set_capability_status(event.job_kind, state, detail)
         failed = any(stage == 'failed' for (unit, _), stage in self._live_stages.items() if unit == event.unit_key)
         card.set_status('Delvis feil' if terminal and failed and state == 'Fullført' else state,
             f'{kind} ferdigbehandlet' if event.stage == 'finished' else detail)
