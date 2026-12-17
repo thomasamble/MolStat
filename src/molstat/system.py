@@ -289,7 +289,7 @@ class MolStatSystem:
             self.units.require(key)
         jobs = tuple((unit.key, capability.job_kind)
             for unit in self.units.active(enabled_units) for capability in unit.capabilities)
-        extra = self.flow_sample_counts if "flow" in enabled_units else None
+        extra = getattr(self, "flow_sample_counts", None) if "flow" in enabled_units else None
         plan_progress(len(jobs) + int(extra is not None))
         results = self._run_capabilities(jobs)
         if extra is None:
