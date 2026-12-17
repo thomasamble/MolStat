@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from dataclasses import replace
 import json
 import os
@@ -258,6 +258,22 @@ class DefaultServices:
             # Preserve the default no-argument hook for existing integrations.
             backlog_fetchers[key] = (backlog_fetch if key == "hemato" or fetcher is None else
                                     lambda unit=key: fetcher.fetch_backlog(unit))
+        def flow_sample_counts():
+            from ._statistics.flow_sample_daily import run_daily_counts
+            from .lvms.flow_sample_adapter import FlowSampleAdapter
+            from .lvms.config import load_app_config
+
+            if fetch_error is not None:
+                raise fetch_error
+            if "flow" in definition_errors:
+                raise definition_errors["flow"]
+            config = load_app_config(lvms_config, repository_root=Path(__file__).resolve().parents[2])
+            return run_daily_counts(
+                StorageLayout(self.settings.sensitive_root).processed_root / "flow" / "sample_counts",
+                self.settings.sharepoint_root / "flow",
+                FlowSampleAdapter(config), today=date.today(),
+            )
+
         system = MolStatSystem(
             database=database, archive=RawArchive(self.settings.sensitive_root),
             statistics_processors=statistics_processors,
@@ -271,6 +287,7 @@ class DefaultServices:
             units=registry,
             capability_errors=capability_errors,
             fetch_error=fetch_error,
+            flow_sample_counts=flow_sample_counts if require_lvms and require_statistics else None,
         )
         system.backlog_processors = backlog_processors
         system.backlog_publishers = backlog_publishers
