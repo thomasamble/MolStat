@@ -271,7 +271,9 @@ class DefaultServices:
             return run_daily_counts(
                 StorageLayout(self.settings.sensitive_root).processed_root / "flow" / "sample_counts",
                 self.settings.sharepoint_root / "flow",
-                FlowSampleAdapter(config), today=date.today(),
+                FlowSampleAdapter(replace(config,
+                    profile_directory=config.profile_directory.parent / 'flow-sample-profile',
+                    download_directory=config.download_directory / 'flow-sample')), today=date.today(),
             )
 
         system = MolStatSystem(
