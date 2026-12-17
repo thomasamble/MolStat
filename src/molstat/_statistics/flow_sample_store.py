@@ -36,6 +36,8 @@ def load_master(path: Path) -> dict[date, dict[str, str]]:
         if tuple(reader.fieldnames or ()) != FIELDS:
             raise ValueError("Invalid checkpoint header")
         for row in reader:
+            if None in row or any(value is None for value in row.values()):
+                raise ValueError("Invalid checkpoint row width")
             day = date.fromisoformat(row["Date"])
             count = int(row["SampleCount"]) if row["SampleCount"] else None
             if day in rows or row != make_row(day, count, row["Status"]):
