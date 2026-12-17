@@ -270,7 +270,7 @@ class DefaultServices:
             config = load_app_config(lvms_config, repository_root=Path(__file__).resolve().parents[2])
             return run_daily_counts(
                 StorageLayout(self.settings.sensitive_root).processed_root / "flow" / "sample_counts",
-                self.settings.sharepoint_root / "flow",
+                self.settings.sharepoint_root / registry.require("flow").capability("statistics").sharepoint_folder,
                 FlowSampleAdapter(replace(config,
                     profile_directory=config.profile_directory.parent / 'flow-sample-profile',
                     download_directory=config.download_directory / 'flow-sample')), today=date.today(),
