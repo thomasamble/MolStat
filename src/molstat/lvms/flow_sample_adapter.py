@@ -16,6 +16,9 @@ from molstat.lvms.downloads import DownloadStatus
 from molstat.lvms.dom_actions import DocumentDomActions
 from molstat.lvms.report_job import ReportInterval, ReportJob
 
+from molstat.recovery import check_cancelled, uncancellable_cleanup
+from molstat._writer_lease import checkpoint_writer_lease
+
 NO_ROWS_MESSAGE = "Kunne ikke opprette rapporten. Melding: Ingen rader stemmer overens med ditt valg"
 
 
@@ -39,6 +42,7 @@ def no_rows_visible(page, origin: str) -> bool:
 
 def wait_for_result(page, origin, detector, dependencies, deadline):
     while dependencies.clock() < deadline:
+        check_cancelled()
         status = detector.poll()
         if status == DownloadStatus.DETECTED:
             path = detector.detected_path()
@@ -68,6 +72,8 @@ class FlowSampleAdapter:
                                    sleep=self.dependencies.sleeper))
 
     def __call__(self, day: date) -> int:
+        check_cancelled()
+        checkpoint_writer_lease()
         if self.blocked:
             raise BrowserCleanupError("Previous browser cleanup failed")
         if day >= date.today():
@@ -98,6 +104,8 @@ class FlowSampleAdapter:
             deadline = active.clock() + TIMEOUT_SECONDS
             if hasattr(page, "set_deadline"):
                 page.set_deadline(deadline)
+            check_cancelled()
+            checkpoint_writer_lease()
             actions.activate(contract.export)
             return wait_for_result(page, config.expected_origin, detector, active, deadline)
         except BrowserCleanupError:
@@ -106,7 +114,9 @@ class FlowSampleAdapter:
         except CdpTimeout as exc:
             raise TimeoutError("FLOW browser timeout") from exc
         finally:
-            if close_owned(connection, edge):
+            with uncancellable_cleanup():
+                cleanup_failed = close_owned(connection, edge)
+            if cleanup_failed:
                 self.blocked = True
                 raise BrowserCleanupError("Owned browser cleanup failed")
             if not self.blocked:
