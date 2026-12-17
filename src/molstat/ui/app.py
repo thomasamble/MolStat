@@ -487,6 +487,8 @@ class MainWindow(QMainWindow):
             self.overview.unit_cards[key].set_status(state, detail)
 
     def _completion_detail(self, summary: dict[str, object]) -> str:
+        if "sample_count_days" in summary:
+            return f"{summary['sample_count_days']} dager publisert · {summary.get('sample_count_attempted', 0)} nye forsøk"
         capabilities = int(summary.get("capabilities", 0))
         if capabilities:
             return f"{capabilities} funksjoner fullført"
@@ -538,6 +540,8 @@ class MainWindow(QMainWindow):
             for key, card in self.overview.unit_cards.items()
             for capability in card.unit.capabilities
         }
+        if "flow" in self.overview.unit_cards:
+            current_capabilities.add(("flow", "sample_counts"))
         self._capability_outcomes = {
             key: outcome for key, outcome in self._capability_outcomes.items()
             if key in current_capabilities
