@@ -11,6 +11,11 @@ from .flow_sample_counts import (BATCH_LIMIT, COMPLETE, FAILURE_LIMIT,
                                  REQUEST_DELAY_SECONDS, START_DATE, pending_dates)
 from .flow_sample_store import load_master, make_row, save_master
 
+from molstat._writer_lease import WriterLeaseLost, checkpoint_writer_lease, guarded_output
+from molstat.failures import RunFailure
+from molstat.recovery import check_cancelled, wait_before_retry
+from molstat.lvms.browser_runtime import BrowserCleanupError
+
 LOG = logging.getLogger(__name__)
 
 
@@ -39,7 +44,9 @@ def run_batch(path: Path, fetch: Callable[[date], int], *, today: date,
     try:
         for day in days:
             if attempted:
-                sleep(delay)
+                wait_before_retry(delay, sleep=sleep)
+            check_cancelled()
+            checkpoint_writer_lease()
             request_started = time.monotonic()
             error_type = ''
             try:
@@ -50,13 +57,19 @@ def run_batch(path: Path, fetch: Callable[[date], int], *, today: date,
                 error_type = type(exc).__name__
                 LOG.warning("FLOW timeout: %s", day)
                 row = make_row(day, None, "TIMEOUT")
+            except (WriterLeaseLost, BrowserCleanupError):
+                raise
             except Exception as exc:
+                if isinstance(exc, RunFailure) and exc.code == "CANCELLED":
+                    raise
                 error_type = type(exc).__name__
                 LOG.warning("FLOW request failed: %s", day)
                 row = make_row(day, None, "ERROR")
             duration = time.monotonic() - request_started
             rows[day] = row
-            save_master(path, rows)
+            check_cancelled()
+            with guarded_output():
+                save_master(path, rows)
             attempted += 1
             failures = 0 if row["Status"] in COMPLETE else failures + 1
             if row["Status"] in COMPLETE:
