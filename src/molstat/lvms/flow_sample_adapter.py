@@ -74,7 +74,8 @@ class FlowSampleAdapter:
     def __call__(self, day: date) -> int:
         check_cancelled()
         checkpoint_writer_lease()
-        if self.blocked:
+        marker = self.config.download_directory / '.flow-browser-active'
+        if self.blocked or marker.exists():
             raise BrowserCleanupError("Previous browser cleanup failed")
         if day >= date.today():
             raise ValueError("Only completed calendar days are allowed")
@@ -83,6 +84,8 @@ class FlowSampleAdapter:
         directory = (config.download_directory / f".flow-sample-{uuid4().hex}").resolve()
         directory.mkdir(parents=True, exist_ok=False)
         edge = connection = None
+        # An interrupted process must not silently start another owned browser.
+        marker.touch(exist_ok=False)
         try:
             edge, connection, page = open_page(
                 replace(config, download_directory=directory), active)
@@ -120,4 +123,5 @@ class FlowSampleAdapter:
                 self.blocked = True
                 raise BrowserCleanupError("Owned browser cleanup failed")
             if not self.blocked:
+                marker.unlink()
                 shutil.rmtree(directory)
