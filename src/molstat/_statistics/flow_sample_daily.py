@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from molstat._writer_lease import guarded_output
 from molstat.recovery import check_cancelled
+from molstat.progress import emit_progress
 from molstat.publisher import PublicationPolicy, SharePointPublisher, default_forbidden_patterns
 from .flow_sample_counts import START_DATE
 from .flow_sample_store import FIELDS, load_master
@@ -31,10 +32,12 @@ def run_daily_counts(workspace: Path, destination: Path, fetch, *, today: date):
                 stream.write(json.dumps({**event, "batch_id": batch_id,
                     "timestamp": datetime.now(timezone.utc).isoformat()}) + "\n")
 
+    emit_progress('flow', 'sample_counts', 'fetching')
     result = run_batch(master, fetch, today=today, limit=DAILY_LIMIT, progress=record)
     check_cancelled()
     if result["remaining"] or result["reason"] != "finished":
         raise RuntimeError("FLOW sample-count coverage is incomplete")
+    emit_progress('flow', 'sample_counts', 'processing')
     candidate = workspace / "powerbi" / FILENAME
     with guarded_output():
         count = publish(master, candidate, today=today)
@@ -43,5 +46,6 @@ def run_daily_counts(workspace: Path, destination: Path, fetch, *, today: date):
         allowed_columns={FILENAME: frozenset(FIELDS)},
         forbidden_patterns=default_forbidden_patterns(),
     ))
+    emit_progress('flow', 'sample_counts', 'publishing')
     publisher.publish({FILENAME: candidate}, destination)
     return {"sample_count_days": count, "sample_count_attempted": result["attempted"]}
