@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from .archive import RawArchive, remove_archived_download
@@ -30,7 +30,7 @@ FetchedReport = tuple[ReportRequest, Path]
 @dataclass(frozen=True, slots=True)
 class CapabilityRun:
     unit_key: str
-    job_kind: JobKind
+    job_kind: JobKind | Literal["sample_counts"]
     summary: Mapping[str, object]
     error: BaseException | None = field(default=None, repr=False)
 
@@ -65,6 +65,7 @@ class MolStatSystem:
         units: UnitRegistry = DEFAULT_UNITS,
         capability_errors: Mapping[tuple[str, JobKind], BaseException] | None = None,
         fetch_error: BaseException | None = None,
+        flow_sample_counts: Callable[[], Mapping[str, object]] | None = None,
     ) -> None:
         self.database = database
         self.archive = archive
@@ -83,6 +84,7 @@ class MolStatSystem:
         self.units = units
         self.capability_errors = dict(capability_errors or {})
         self.fetch_error = fetch_error
+        self.flow_sample_counts = flow_sample_counts
         self._pending_excel: list[tuple[str, JobKind]] | None = None
 
     def run_statistics(self) -> dict[str, int]:
@@ -287,8 +289,25 @@ class MolStatSystem:
             self.units.require(key)
         jobs = tuple((unit.key, capability.job_kind)
             for unit in self.units.active(enabled_units) for capability in unit.capabilities)
-        plan_progress(len(jobs))
-        return self._run_capabilities(jobs)
+        extra = self.flow_sample_counts if "flow" in enabled_units else None
+        plan_progress(len(jobs) + int(extra is not None))
+        results = self._run_capabilities(jobs)
+        if extra is None:
+            return results
+        check_cancelled()
+        emit_progress("flow", "sample_counts", "started")
+        try:
+            summary = extra()
+            check_cancelled()
+        except WriterLeaseLost:
+            raise
+        except Exception as error:
+            if isinstance(error, RunFailure) and error.code == "CANCELLED":
+                raise
+            emit_progress("flow", "sample_counts", "failed")
+            return (*results, CapabilityRun("flow", "sample_counts", {}, error))
+        emit_progress("flow", "sample_counts", "finished")
+        return (*results, CapabilityRun("flow", "sample_counts", summary))
 
     def run_job(
         self,
