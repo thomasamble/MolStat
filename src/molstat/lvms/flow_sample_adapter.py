@@ -12,6 +12,7 @@ from molstat._statistics.flow_sample_runner import NoRows
 from molstat.lvms.batch_runner import _default_dependencies, _wait_for_page
 from molstat.lvms.browser_runtime import BrowserCleanupError, close_owned, open_page
 from molstat.lvms.cdp import CdpTimeout
+from molstat.lvms.dialogs import no_rows_visible
 from molstat.lvms.downloads import DownloadStatus
 from molstat.lvms.dom_actions import DocumentDomActions
 from molstat.lvms.report_job import ReportInterval, ReportJob
@@ -25,19 +26,6 @@ NO_ROWS_MESSAGE = "Kunne ikke opprette rapporten. Melding: Ingen rader stemmer o
 def daily_job(day: date) -> ReportJob:
     return ReportJob("flow-sample-count", "PRODSTAT", "PATOLOGI", REPORT_ID,
                      (), ReportInterval(day, day), "flow-sample-count")
-
-
-def no_rows_visible(page, origin: str) -> bool:
-    if page.current_origin() != origin:
-        raise RuntimeError("Unexpected LVMS origin")
-    # Only recognize the exact visible message, never a generic error.
-    return page.evaluate_safe(
-        """(() => {
-            const text = document.body?.innerText || '';
-            return text.replace(/\\s+/g, ' ').includes(
-                'Kunne ikke opprette rapporten. Melding: Ingen rader stemmer overens med ditt valg');
-        })()"""
-    ) is True
 
 
 def wait_for_result(page, origin, detector, dependencies, deadline):

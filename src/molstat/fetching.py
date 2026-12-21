@@ -76,9 +76,9 @@ class UnifiedLvmsFetcher:
     def fetch_statistics(
         self,
         unit_keys: Sequence[str] | None = None,
-    ) -> Mapping[str, Sequence[tuple[ReportRequest, Path]]]:
+    ) -> Mapping[str, Sequence[tuple[ReportRequest, Path | None]]]:
         today = self._today()
-        result: dict[str, tuple[tuple[ReportRequest, Path], ...]] = {}
+        result: dict[str, tuple[tuple[ReportRequest, Path | None], ...]] = {}
         configured = self.units if self.units is not None else load_units(self.units_path)
         by_key = {unit.key: unit for unit in configured}
         if unit_keys is None:
@@ -133,7 +133,7 @@ class UnifiedLvmsFetcher:
             )
         return result
 
-    def _fetch_pathology(self, unit: Unit, today: date) -> tuple[ReportRequest, Path]:
+    def _fetch_pathology(self, unit: Unit, today: date) -> tuple[ReportRequest, Path | None]:
         report = unit.report_by_key("workflow")
         scope = report.archive_scope
         folder = StorageLayout(self.sensitive_root).raw_root / "statistics" / unit.key
@@ -185,7 +185,7 @@ class UnifiedLvmsFetcher:
                     raise
                 emit_retry("lvms_pathology_smaller_window", error, error.attempt, 3, 0)
                 continue
-            if end == today:
+            if source is None or end == today:
                 return request(job), source
             archive.store(source, request(job))
             remove_archived_download(source, self.sensitive_root)
@@ -227,7 +227,7 @@ class UnifiedLvmsFetcher:
 
     def _run_jobs(self, jobs: tuple[ReportJob, ...], run_label: str, *,
                   on_confirmed: Callable[[ReportJob, Path], None] | None = None,
-                  split_on_failure: bool = True) -> tuple[Path, ...]:
+                  split_on_failure: bool = True) -> tuple[Path | None, ...]:
         check_cancelled()
         checkpoint_writer_lease()
         run_root = self.work_root / f"{run_label}-{uuid4().hex}"
@@ -243,6 +243,9 @@ class UnifiedLvmsFetcher:
             parts = self._fetch_report_parts(job, run_root, budget=[0], on_confirmed=on_confirmed,
                                              split_on_failure=split_on_failure)
             check_cancelled()
+            if not parts:
+                sources.append(None)
+                continue
             destination = output / batch_filename(job)
             if len(parts) == 1:
                 _install_confirmed_report(parts[0], destination)
@@ -278,14 +281,24 @@ class UnifiedLvmsFetcher:
             attempt_root.mkdir()
             jobs_path = _write_jobs(attempt_root / "jobs.json", (job,))
             failures: list[RunFailure] = []
+            empty = False
+
+            def mark_empty() -> None:
+                nonlocal empty
+                empty = True
+
             exit_code = self.run_batch(
                 self.lvms_config_path, jobs_path,
                 (job.job_key,), repository_root=attempt_root,
                 timeout_seconds=REPORT_TIMEOUT_SECONDS, error_reporter=failures.append,
+                **({"on_no_rows": mark_empty} if job.job_key != "backlog" else {}),
             )
             if exit_code == 0:
                 check_cancelled()
                 checkpoint_writer_lease()
+                if empty:
+                    budget[0] = 0
+                    return ()
                 source = attempt_root / "rådata" / batch_filename(job)
                 if not source.is_file():
                     raise RunFailure("DOWNLOAD_INCOMPLETE", "output_check", run_id=run_root.name)

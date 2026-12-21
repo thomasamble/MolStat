@@ -253,11 +253,15 @@ def _report_archives(current: Path) -> tuple[Path, ...]:
     report_id, separator, _interval = current.name.partition("__")
     if not separator or not report_id:
         raise ValueError(f"Ugyldig arkivnavn: {current.name}")
+    return report_archives(current.parent, report_id)
+
+
+def report_archives(folder: Path, report_id: str) -> tuple[Path, ...]:
     pattern = re.compile(
         rf"^{re.escape(report_id)}__(\d{{4}}-\d{{2}}-\d{{2}})__(\d{{4}}-\d{{2}}-\d{{2}})(?:__r(\d+))?\.csv$"
     )
     selected: dict[tuple[str, str], tuple[int, Path]] = {}
-    for path in current.parent.glob(f"{report_id}__*.csv"):
+    for path in folder.glob(f"{report_id}__*.csv"):
         match = pattern.fullmatch(path.name)
         if match is None:
             continue

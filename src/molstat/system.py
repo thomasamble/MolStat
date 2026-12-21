@@ -25,6 +25,8 @@ from .progress import emit_progress, plan_progress
 
 
 FetchedReport = tuple[ReportRequest, Path]
+# None is reserved for a confirmed LVMS no-rows dialog.
+StatisticsReport = tuple[ReportRequest, Path | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,7 +57,7 @@ class MolStatSystem:
         work_root: Path,
         statistics_fetch: Callable[
             [Sequence[str] | None],
-            Mapping[str, Sequence[FetchedReport]],
+            Mapping[str, Sequence[StatisticsReport]],
         ],
         backlog_fetch: Callable[[], FetchedReport],
         backlog_publisher: SharePointPublisher | None = None,
@@ -89,11 +91,13 @@ class MolStatSystem:
 
     def run_statistics(self) -> dict[str, int]:
         fetched = self.statistics_fetch(None)
-        total_rows = 0
+        totals = {"rows": 0, "units": len(fetched)}
         for unit_key, reports in fetched.items():
             summary = self._process_statistics(unit_key, reports)
-            total_rows += int(summary["rows"])
-        return {"rows": total_rows, "units": len(fetched)}
+            for key in ("rows", "empty_reports", "empty_units"):
+                if key in summary:
+                    totals[key] = totals.get(key, 0) + summary[key]
+        return totals
 
     def run_statistics_unit(self, unit_key: str) -> dict[str, int]:
         self.units.require(unit_key).capability("statistics")
@@ -112,7 +116,7 @@ class MolStatSystem:
     def _process_statistics(
         self,
         unit_key: str,
-        reports: Sequence[FetchedReport],
+        reports: Sequence[StatisticsReport],
     ) -> dict[str, int]:
         capability = self.units.require(unit_key).capability("statistics")
         self._require_capability_ready(unit_key, "statistics")
@@ -120,7 +124,17 @@ class MolStatSystem:
         if processor is None:
             raise ValueError(f"Statistikkprosessor mangler for {unit_key}.")
         self._verify_registry_identity(unit_key)
-        archived = tuple(self._archive_and_remove(item) for item in reports)
+        check_cancelled()
+        empty = [request for request, source in reports if source is None]
+        if empty and len(empty) == len(reports):
+            return {"rows": 0, "units": 1, "empty_reports": len(empty), "empty_units": 1}
+        archived = tuple(self._archive_and_remove((request, source))
+                         for request, source in reports if source is not None)
+        if empty:
+            from .statistics import report_archives
+            # One real archive per role selects the full revision-aware merge.
+            archived += tuple(report_archives(archived[0].parent, request.report_name)[-1]
+                              for request in empty)
         output_dir = self.work_root / unit_key / "statistics" / uuid4().hex
         check_cancelled()
         emit_progress(unit_key, 'statistics', 'processing')
@@ -146,6 +160,7 @@ class MolStatSystem:
         return {
             "rows": sum(int(value) for value in result.row_counts.values()),
             "units": 1,
+            **({"empty_reports": len(empty)} if empty else {}),
             "excel_published": excel_published,
         }
 

@@ -7,6 +7,7 @@ from uuid import uuid4
 from molstat._writer_lease import guarded_output
 from molstat.recovery import check_cancelled
 from molstat.progress import emit_progress
+from molstat.edition import check_publication
 from molstat.publisher import PublicationPolicy, SharePointPublisher, default_forbidden_patterns
 from .flow_sample_counts import START_DATE
 from .flow_sample_store import FIELDS, load_master
@@ -47,5 +48,6 @@ def run_daily_counts(workspace: Path, destination: Path, fetch, *, today: date):
         forbidden_patterns=default_forbidden_patterns(),
     ))
     emit_progress('flow', 'sample_counts', 'publishing')
+    check_publication(destination, (FILENAME,))
     publisher.publish({FILENAME: candidate}, destination)
     return {"sample_count_days": count, "sample_count_attempted": result["attempted"]}

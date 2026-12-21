@@ -303,8 +303,8 @@ def test_second_statistics_run_publishes_complete_deduplicated_history(
             "statistics",
             "hemato",
             f"PAT-DIT-{marker}-OU",
-            date(2024, 1, 1) if interval == 1 else date(2026, 9, 5),
-            date(2026, 9, 4) if interval == 1 else date(2026, 9, 7),
+            [date(2024, 1, 1), date(2026, 9, 5), date(2026, 9, 8)][interval - 1],
+            [date(2026, 9, 4), date(2026, 9, 7), date(2026, 9, 9)][interval - 1],
         )
         return request, source
 
@@ -378,6 +378,35 @@ def test_second_statistics_run_publishes_complete_deduplicated_history(
         "overlap",
         "latest",
     ]
+
+    def partial(_keys):
+        request, source = make_report("ANTALL", 3, ["new"])
+        return {"hemato": ((request, source), *(
+            (ReportRequest("statistics", "hemato", f"PAT-DIT-{role}-OU",
+                           request.date_from, request.date_to), None)
+            for role in ("RESULTATER", "EKSTRAKSJON")
+        ))}
+
+    system.statistics_fetch = partial
+    summary = system.run_statistics_unit("hemato")
+    assert summary["empty_reports"] == 2
+    assert summary["rows"] == 7
+    assert "new" in (sharepoint / "hemato/antall.csv").read_text(encoding="utf8")
+    assert "latest" in (sharepoint / "hemato/resultater.csv").read_text(encoding="utf8")
+
+    def snapshot():
+        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in tmp_path.rglob("*.csv")}
+
+    before = snapshot()
+    system.statistics_fetch = lambda keys: {"hemato": tuple(
+        (ReportRequest("statistics", "hemato", f"PAT-DIT-{role}-OU",
+                       date(2026, 9, 8), date(2026, 9, 9)), None)
+        for role in ("ANTALL", "RESULTATER", "EKSTRAKSJON")
+    )}
+    assert system.run_statistics_unit("hemato") == {
+        "rows": 0, "units": 1, "empty_units": 1, "empty_reports": 3,
+    }
+    assert snapshot() == before
 
 
 def test_two_backlog_hours_publish_complete_identifier_free_history(

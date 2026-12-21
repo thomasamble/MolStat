@@ -402,3 +402,23 @@ def test_interrupted_monthly_statistics_resumes_from_confirmed_archive_overlap(t
                      (date(2026, 8, 1), date(2026, 8, 31)),
                      (date(2026, 9, 1), date(2026, 9, 30)),
                      (date(2026, 10, 1), date(2026, 10, 21))]
+
+
+@pytest.mark.parametrize("key", ["solide", "fish", "lege", "hemato", "flow", "pre"])
+def test_confirmed_empty_statistics_reports_are_never_retried(tmp_path, key):
+    from unit_fixtures import default_unit_file
+    from molstat.unit_settings import load_unit_file
+    unit = load_unit_file(default_unit_file(key)).unit
+    calls = []
+
+    def runner(config, jobs_path, keys, **kwargs):
+        calls.extend(keys)
+        kwargs["on_no_rows"]()
+        return 0
+
+    fetcher = UnifiedLvmsFetcher(lvms_config_path=tmp_path / "lvms.json", sensitive_root=tmp_path,
+        work_root=tmp_path / "work", units=(unit,), run_batch=runner, today=lambda: date(2026, 10, 21))
+    reports = fetcher.fetch_statistics()[key]
+    assert calls == [report.job_key for report in unit.reports]
+    assert all(source is None for _, source in reports)
+    assert not list(tmp_path.rglob("*.csv"))
