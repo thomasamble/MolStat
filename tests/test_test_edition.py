@@ -19,6 +19,12 @@ from unit_fixtures import default_unit_file
 
 
 @pytest.fixture
+def tmp_path(tmp_path_factory):
+    # Leave room for the run ID, attempt ID and full LVMS filename on Windows.
+    return tmp_path_factory.mktemp("ms")
+
+
+@pytest.fixture
 def area(tmp_path, monkeypatch):
     (tmp_path / "local").mkdir()
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
